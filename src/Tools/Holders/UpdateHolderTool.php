@@ -40,7 +40,8 @@ class UpdateHolderTool implements ToolContract, ToolMetadataContract
             . 'cost_center_id konsistent; "" leert die Zuordnung), department, is_active (boolean), '
             . 'job_title, holder_type (person|function|admin|service|external; wird festgehalten und '
             . 'vom Sync nicht zurückgestellt, #896), holder_type_pinned (false = Festhalten lösen, die '
-            . 'Erkennungsregeln bestimmen den Typ sofort neu; true = aktuellen Typ festhalten), billing_excluded '
+            . 'Erkennungsregeln bestimmen den Typ sofort neu; true = aktuellen Typ festhalten), function_system (System '
+            . 'eines Funktionskontos, nur bei Typ function; "" leert; Änderung verteilt die Lizenzen neu, ADR 0019), billing_excluded '
             . '(boolean; true nimmt den Träger von der Weiterberechnung aus und verlangt dann '
             . 'billing_exclusion_reason, ADR 0024). Unbekannter Kostenstellen-Code wird nur mit '
             . 'create_missing=true angelegt, sonst Fehler. Hinweis: is_active kommt aus Entra und '
@@ -64,6 +65,7 @@ class UpdateHolderTool implements ToolContract, ToolMetadataContract
                 'job_title'           => ['type' => 'string', 'description' => 'Jobtitel.'],
                 'holder_type'         => ['type' => 'string', 'enum' => ['person', 'function', 'admin', 'service', 'external'], 'description' => 'Traeger-Typ (ADR 0017). Nicht-Personen werden gelabelt, nicht gefiltert. Wird festgehalten (#896).'],
                 'holder_type_pinned'  => ['type' => 'boolean', 'description' => 'false = Festhalten lösen, Typ kommt wieder aus den Erkennungsregeln (#896). true = aktuellen Typ festhalten. Nicht zusammen mit holder_type=… und false.'],
+                'function_system'     => ['type' => 'string', 'description' => 'System eines Funktionskontos (nur bei holder_type function). "" leert.'],
                 'billing_excluded'    => ['type' => 'boolean', 'description' => 'true = von der Weiterberechnung ausnehmen (ADR 0024), false = Ausnahme aufheben.'],
                 'billing_exclusion_reason' => ['type' => 'string', 'description' => 'Grund der Ausnahme. Pflicht bei billing_excluded=true.'],
                 'account_type'        => ['type' => 'string', 'description' => 'DEPRECATED - Alias von holder_type.'],
@@ -164,6 +166,7 @@ class UpdateHolderTool implements ToolContract, ToolMetadataContract
                 'sim_number'       => ['nullable', 'string', 'max:64'],
                 'contract_number'  => ['nullable', 'string', 'max:64'],
                 'data_volume'      => ['nullable', 'string', 'max:64'],
+                'function_system'  => ['nullable', 'string', 'max:255'],
                 'phone_from_entra' => ['sometimes', 'boolean'],
             ], \Platform\AssetManager\Support\GermanValidation::messages());
             if ($validator->fails()) {
@@ -197,10 +200,11 @@ class UpdateHolderTool implements ToolContract, ToolMetadataContract
             // Abrechnungs-Ausnahme (z. B. ohne Grund) oder der Typ abgelehnt wurde — die Antwort
             // meldete einen Fehler, ein Teil der Änderung stand aber trotzdem in der Datenbank.
             $failure = null;
+            $systemChanged = false;
             // Urheber für den Verlauf (#897): der Tool-Kontext kennt ihn, der Auth-Guard nicht zwingend.
             $actorId = isset($context->user->id) ? (int) $context->user->id : null;
             try {
-                AssetHolderEvent::actingAs($actorId, fn () => DB::transaction(function () use ($emp, $arguments, $teamId, $context, &$failure) {
+                AssetHolderEvent::actingAs($actorId, fn () => DB::transaction(function () use ($emp, $arguments, $teamId, $context, &$failure, &$systemChanged) {
                     $emp->save();
 
                     // Die Abrechnungs-Ausnahme läuft NICHT über die Feldschleife: an ihr hängen drei Felder
@@ -262,12 +266,35 @@ class UpdateHolderTool implements ToolContract, ToolMetadataContract
 
                         $emp->refresh();
                     }
+
+                    // System eines Funktionskontos — NACH dem Typ, weil setType() es beim Wechsel weg von
+                    // function nullt. An Nicht-Funktionskonten abgelehnt (spiegelt Holders\Show::save()).
+                    if (array_key_exists('function_system', $arguments)) {
+                        $system = trim((string) ($arguments['function_system'] ?? ''));
+                        $system = $system !== '' ? $system : null;
+
+                        if ($system !== null && $emp->holder_type !== AssetHolder::TYPE_FUNCTION) {
+                            $failure = ToolResult::error('VALIDATION_ERROR', 'function_system gibt es nur an Funktionskonten (holder_type function).');
+                            throw new \RuntimeException('rollback');
+                        }
+
+                        if ($system !== $emp->function_system) {
+                            $emp->function_system = $system;
+                            $emp->save();
+                            $systemChanged = true;
+                        }
+                    }
                 }));
             } catch (\RuntimeException $e) {
                 if ($failure !== null) {
                     return $failure;
                 }
                 throw $e;
+            }
+
+            // Neuverteilung nach dem Commit: das System ist Pflichtangabe der Kaskade (ADR 0019).
+            if ($systemChanged) {
+                app(HolderTypeService::class)->redistribute($teamId, (int) $emp->tenant_id);
             }
 
             $emp->load('costCenter');
@@ -285,6 +312,7 @@ class UpdateHolderTool implements ToolContract, ToolMetadataContract
                 'job_title'         => $emp->job_title,
                 'holder_type'       => $emp->holder_type,
                 'holder_type_pinned' => (bool) $emp->holder_type_pinned,
+                'function_system'   => $emp->function_system,
                 'account_type'      => $emp->holder_type, // DEPRECATED - Alias
                 'display_name'      => $emp->display_name,
                 'email'             => $emp->email,

@@ -203,6 +203,7 @@ class GetHolderTool implements ToolContract, ToolMetadataContract
                     'holder_type_label'   => $emp->holderTypeLabel(),
                     // Von Hand festgehalten (#896): der Sync stellt den Typ dann nicht mehr um.
                     'holder_type_pinned'  => (bool) $emp->holder_type_pinned,
+                    'function_system'     => $emp->function_system,
                     // Explizit, damit ein Modell nicht aus dem Typ-String raten muss, ob es eine
                     // Person vor sich hat (ADR 0017).
                     'is_person'           => ! $emp->isNonPerson(),

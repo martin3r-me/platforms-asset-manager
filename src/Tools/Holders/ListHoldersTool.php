@@ -35,7 +35,7 @@ class ListHoldersTool implements ToolContract, ToolMetadataContract
     {
         return 'GET /asset-manager/holders - Listet Asset-Träger des aktiven Tenants. Filterbare/'
             . 'durchsuchbare Felder: display_name, user_principal_name, email, department, cost_center, '
-            . 'is_active, holder_type, source, billing_excluded_at (op "is_not_null" liefert die von '
+            . 'is_active, holder_type, holder_type_pinned, function_system (System eines Funktionskontos), source, billing_excluded_at (op "is_not_null" liefert die von '
             . 'der Weiterberechnung ausgenommenen Träger, "is_null" die übrigen — ADR 0024). Nutze filters (z.B. {"field":"department","op":"eq",'
             . '"value":"IT"}), search, sort, limit/offset. Antwort enthält je Asset-Träger Counts '
             . '(devices/licenses/items) und die zugeordnete Kostenstelle. Für ein Voll-Profil eines '
@@ -64,7 +64,7 @@ class ListHoldersTool implements ToolContract, ToolMetadataContract
             }
             TenantContext::forceTenant($tenantId);
 
-            $allowed = ['display_name', 'user_principal_name', 'email', 'department', 'cost_center', 'is_active', 'holder_type', 'source', 'billing_excluded_at'];
+            $allowed = ['display_name', 'user_principal_name', 'email', 'department', 'cost_center', 'is_active', 'holder_type', 'holder_type_pinned', 'function_system', 'source', 'billing_excluded_at'];
 
             $query = AssetHolder::where('team_id', $teamId)->with('costCenter');
             $this->applyStandardFilters($query, $arguments, $allowed);
@@ -101,6 +101,9 @@ class ListHoldersTool implements ToolContract, ToolMetadataContract
                 'billing_excluded_at' => $e->billing_excluded_at?->toDateString(),
                 'holder_type'         => $e->holder_type,
                 'holder_type_label'   => $e->holderTypeLabel(),
+                'holder_type_pinned'  => (bool) $e->holder_type_pinned,
+                // System eines Funktionskontos — mit der Kostenstelle Pflichtangabe der Kaskade (ADR 0019).
+                'function_system'     => $e->function_system,
                 'is_person'           => ! $e->isNonPerson(),
                 // DEPRECATED (ADR 0017): Alias auf holder_type, damit bestehende Aufrufer nicht brechen.
                 'account_type'        => $e->holder_type,

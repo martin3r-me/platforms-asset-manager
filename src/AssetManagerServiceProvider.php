@@ -166,6 +166,9 @@ class AssetManagerServiceProvider extends ServiceProvider
             $registry->register(new \Platform\AssetManager\Tools\Holders\BulkSetHolderTypeTool());
             $registry->register(new \Platform\AssetManager\Tools\Holders\BulkSetBillingExclusionTool());
             $registry->register(new \Platform\AssetManager\Tools\Holders\MergeDeletedHoldersTool());
+            // Klassifizierung exportieren/abgleichen (Typ, System, Ausnahme, Kostenstelle) — demo → office.
+            $registry->register(new \Platform\AssetManager\Tools\Holders\ExportHolderClassificationTool());
+            $registry->register(new \Platform\AssetManager\Tools\Holders\ApplyHolderClassificationTool());
 
             // Alte `…employees…`-Namen als Alias (ADR 0017): Tool-Namen sind über den Live-Connector
             // nach außen sichtbar. Ohne Alias bräche ein bestehender LLM-Aufruf mit „unbekanntes Tool"

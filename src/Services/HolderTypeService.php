@@ -75,6 +75,7 @@ class HolderTypeService
         array $holderIds,
         string $type,
         bool $dryRun = false,
+        bool $redistribute = true,
     ): array {
         $ids = array_values(array_unique(array_filter(array_map('intval', $holderIds))));
 
@@ -204,7 +205,10 @@ class HolderTypeService
 
         $redistributed = false;
 
-        if (! $dryRun && $touched !== []) {
+        // `$redistribute = false` nur für Aufrufer, die mehrere Änderungen bündeln und danach selbst
+        // genau einmal neu verteilen ({@see HolderClassificationService}) — `allocation_touched` sagt
+        // ihnen, ob das nötig ist.
+        if (! $dryRun && $redistribute && $touched !== []) {
             $redistributed = $this->redistribute($teamId, $tenantId);
         }
 
@@ -219,6 +223,7 @@ class HolderTypeService
                 . ($pinOnly > 0 ? " {$pinOnly} hatten den Typ schon und werden nur festgehalten." : ''),
             'target'  => $targetLabel,
             'dry_run' => $dryRun,
+            'allocation_touched' => $touched !== [],
             'summary' => [
                 'updated'         => $updated,
                 'unchanged'       => $unchanged,
