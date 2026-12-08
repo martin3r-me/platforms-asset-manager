@@ -9,6 +9,19 @@
             ['label' => 'Weiterberechnung', 'icon' => 'document-currency-euro'],
         ]">
             <x-slot name="actions">
+                {{-- Rechnungslauf | Übersicht. Serverseitig über $view im $queryString (Muster:
+                     cost-lines/index.blade.php), damit die Übersicht verlinkbar ist. --}}
+                <div class="inline-flex rounded-lg bg-[var(--am-bg)] border border-[color:var(--am-border)] p-0.5">
+                    <button type="button" wire:click="setView('run')"
+                            class="px-3 py-1.5 text-xs font-medium rounded-md transition-colors {{ $view === 'run' ? 'bg-[var(--am-primary)] text-[var(--am-on-primary)] shadow-sm' : 'text-[var(--am-text-secondary)] hover:text-[var(--am-text)]' }}">
+                        Rechnungslauf
+                    </button>
+                    <button type="button" wire:click="setView('overview')"
+                            class="px-3 py-1.5 text-xs font-medium rounded-md transition-colors {{ $view === 'overview' ? 'bg-[var(--am-primary)] text-[var(--am-on-primary)] shadow-sm' : 'text-[var(--am-text-secondary)] hover:text-[var(--am-text)]' }}">
+                        Gestellte Rechnungen
+                    </button>
+                </div>
+
                 @if($canManage)
                     <x-asset-manager-button variant="primary" size="sm" wire:click="startCreate">
                         @svg('heroicon-o-plus', 'w-3.5 h-3.5')
@@ -71,7 +84,10 @@
                 </div>
             @endunless
 
-            @if(! $selected)
+            @if($view === 'overview')
+                {{-- Profilübergreifend: welche Monate sind je Profil in easybill gestellt (#1107). --}}
+                @include('asset-manager::livewire.billing.partials.overview')
+            @elseif(! $selected)
                 <x-asset-manager-panel>
                     <div class="p-8 text-center text-sm text-[var(--am-text-secondary)]">
                         Kein Abrechnungsprofil ausgewählt.

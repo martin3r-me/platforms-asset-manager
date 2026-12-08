@@ -238,6 +238,7 @@ foreach (array_keys($unexpectedCallers) as $rel) {
 $resetKeep = [
     'AssetBillingProfile'   => 'Einstellung (easybill-Kunde, Zählregel)',
     'AssetBillingRun'       => 'Revisionsspur: an easybill gesendet',
+    'AssetBillingDocument'  => 'Revisionsspur: easybill-Abgleich zu den Läufen (#1107)',
     'AssetDatevBatch'       => 'Revisionsspur: an DATEV übergeben',
     'AssetImportRun'        => 'Revisionsspur: Import-Protokoll',
     'AssetConnectorConfig'  => 'Anbindung bleibt',

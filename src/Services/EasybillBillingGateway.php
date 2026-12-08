@@ -21,7 +21,7 @@ use Throwable;
  * ist ein eigener Aufruf. Ein Fehler auf unserer Seite kann damit keine gültige Rechnung erzeugen,
  * sondern höchstens einen Entwurf, den man löscht.
  */
-class EasybillBillingGateway implements BillingGateway
+class EasybillBillingGateway implements BillingGateway, BillingDocumentSource
 {
     protected const API_SERVICE = '\Platform\Integrations\Services\EasybillApiService';
 
@@ -144,6 +144,76 @@ class EasybillBillingGateway implements BillingGateway
             $document = app(self::API_SERVICE)->getDocument(Auth::user(), $documentId);
 
             return ! empty($document['id']);
+        } catch (Throwable $e) {
+            if (method_exists($e, 'getHttpStatusCode') && $e->getHttpStatusCode() === 404) {
+                return false;
+            }
+
+            $this->reason = 'easybill: ' . $e->getMessage();
+
+            return null;
+        }
+    }
+
+    /** Obergrenze beim Blättern durch die Kundenrechnungen — 20 × 100 Belege reichen für Jahre. */
+    protected const MAX_INVOICE_PAGES = 20;
+
+    /**
+     * Alle Rechnungen an einen Kunden (#1107), seitenweise über `listDocuments`. Nur lesend.
+     *
+     * Scheitert eine Seite, wird geworfen statt eine halbe Liste zurückzugeben: der Abgleich folgert
+     * aus „nicht in der Liste“, dass ein von Hand gestellter Beleg gelöscht ist.
+     */
+    public function customerInvoices(int $customerId): array
+    {
+        if (! $this->isAvailable()) {
+            throw new RuntimeException($this->reason ?? 'Rechnungssystem nicht verfügbar.');
+        }
+
+        $api   = app(self::API_SERVICE);
+        $user  = Auth::user();
+        $items = [];
+
+        for ($page = 1; $page <= self::MAX_INVOICE_PAGES; $page++) {
+            try {
+                $result = $api->listDocuments($user, [
+                    'type'        => 'INVOICE',
+                    'customer_id' => $customerId,
+                    'limit'       => 100,
+                    'page'        => $page,
+                ]);
+            } catch (Throwable $e) {
+                throw new RuntimeException('easybill: ' . $e->getMessage(), 0, $e);
+            }
+
+            foreach ((array) ($result['items'] ?? $result['data'] ?? []) as $item) {
+                // easybill hat den Kundenfilter in der Vergangenheit nicht überall beachtet — lieber
+                // hier noch einmal aussortieren, als fremde Rechnungen einem Profil zuzuordnen.
+                if ((int) ($item['customer_id'] ?? 0) === $customerId && ($item['type'] ?? 'INVOICE') === 'INVOICE') {
+                    $items[] = $item;
+                }
+            }
+
+            if ($page >= (int) ($result['pages'] ?? 1)) {
+                return $items;
+            }
+        }
+
+        throw new RuntimeException('easybill: mehr als ' . (self::MAX_INVOICE_PAGES * 100)
+            . ' Rechnungen an Kunde ' . $customerId . ' — Liste nicht vollständig gelesen.');
+    }
+
+    /** Ein Beleg, nur lesend. Nur ein 404 gilt als „weg“, alles andere als „unbekannt“. */
+    public function document(int $documentId): array|false|null
+    {
+        if (! $this->isAvailable()) {
+            return null;
+        }
+
+        try {
+            $document = app(self::API_SERVICE)->getDocument(Auth::user(), $documentId);
+
+            return ! empty($document['id']) ? $document : null;
         } catch (Throwable $e) {
             if (method_exists($e, 'getHttpStatusCode') && $e->getHttpStatusCode() === 404) {
                 return false;

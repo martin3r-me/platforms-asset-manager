@@ -31,6 +31,12 @@ class AssetManagerServiceProvider extends ServiceProvider
             \Platform\AssetManager\Services\EasybillBillingGateway::class,
         );
 
+        // Lesender Abgleich der gestellten Belege (#1107) — eigene Naht, ohne Schreibweg.
+        $this->app->bind(
+            \Platform\AssetManager\Services\BillingDocumentSource::class,
+            \Platform\AssetManager\Services\EasybillBillingGateway::class,
+        );
+
         if ($this->app->runningInConsole()) {
             $this->commands([
                 \Platform\AssetManager\Console\Commands\SyncIntuneDevicesCommand::class,
@@ -201,6 +207,7 @@ class AssetManagerServiceProvider extends ServiceProvider
 
             // Weiterberechnung + DATEV (read-only)
             $registry->register(new \Platform\AssetManager\Tools\Billing\BillingPreviewTool());
+            $registry->register(new \Platform\AssetManager\Tools\Billing\BillingRunsTool());
             $registry->register(new \Platform\AssetManager\Tools\Costs\DatevStatusTool());
             $registry->register(new \Platform\AssetManager\Tools\AlertsTool());
 

@@ -453,5 +453,27 @@ budget('Telefonie-Plätze: erneuter Import ohne Änderungen', function (int $n) 
     return $q;
 });
 
+// ---- 15. Weiterberechnung: Übersicht gestellter Rechnungen (#1107) ---------------------------------
+budget('MCP billing.runs.GET: Läufe + easybill-Stand', function (int $n) use ($tables, $ctx) {
+    reset_all($tables);
+    DB::table('asset_billing_profiles')->insert(['id' => 1, 'team_id' => TEAM, 'tenant_id' => TENANT, 'name' => 'Broich',
+        'easybill_customer_id' => 2636491004, 'commerce_sku' => 'IT-5001', 'active' => 1]);
+    for ($i = 1; $i <= $n; $i++) {
+        $period = \Illuminate\Support\Carbon::create(2026, 10, 1)->subMonthsNoOverflow($i)->format('Y-m');
+        DB::table('asset_billing_runs')->insert(['team_id' => TEAM, 'tenant_id' => TENANT, 'billing_profile_id' => 1, 'period' => $period,
+            'quantity' => 140, 'total_net_cents' => 1120000, 'status' => 'draft', 'easybill_document_id' => 1000 + $i, 'created_at' => '2026-10-01 10:00:00']);
+        DB::table('asset_billing_documents')->insert(['team_id' => TEAM, 'tenant_id' => TENANT, 'billing_profile_id' => 1,
+            'easybill_document_id' => 1000 + $i, 'period' => $period, 'state' => 'final', 'is_sent' => 1, 'number' => (string) (4100000 + $i),
+            'source' => 'run', 'amount_net_cents' => 1120000, 'amount_gross_cents' => 1332800, 'paid_amount_cents' => 0, 'checked_at' => '2026-10-26 09:00:00']);
+    }
+
+    return count_queries(function () use ($ctx) {
+        $r = (new \Platform\AssetManager\Tools\Billing\BillingRunsTool())->execute(['tenant_id' => TENANT], $ctx)->toArray();
+        if (! ($r['ok'] ?? false) || count($r['data']['rows'] ?? []) === 0) {
+            throw new RuntimeException(json_encode($r));
+        }
+    });
+});
+
 echo "\n";
 check_summary();

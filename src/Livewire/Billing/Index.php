@@ -10,7 +10,9 @@ use Platform\AssetManager\Concerns\ResolvesCurrentTeam;
 use Platform\AssetManager\Models\AssetBillingProfile;
 use Platform\AssetManager\Models\AssetBillingRun;
 use Platform\AssetManager\Services\BillableHolderResolver;
+use Platform\AssetManager\Services\BillingDocumentSource;
 use Platform\AssetManager\Services\BillingGateway;
+use Platform\AssetManager\Services\BillingOverviewService;
 use Platform\AssetManager\Services\BillingRunService;
 use Platform\AssetManager\Services\BillingUnitPriceResolver;
 use Platform\AssetManager\Services\TenantContext;
@@ -38,6 +40,26 @@ class Index extends Component
      * fragte dabei jedes Mal per HTTP nach — für eine Anzeige, die sich selten ändert.
      */
     protected const DOCUMENT_EXISTS_TTL = 300;
+
+    /**
+     * `run` = Rechnungslauf eines Profils, `overview` = profilübergreifende Übersicht der gestellten
+     * Rechnungen (#1107). Serverseitig und in der URL, damit die Übersicht verlinkbar ist.
+     */
+    public string $view = 'run';
+
+    /** Filter der Übersicht. */
+    public ?int $ovProfileId = null;
+
+    public string $ovPeriod = '';
+
+    public string $ovStatus = '';
+
+    protected $queryString = [
+        'view'        => ['except' => 'run'],
+        'ovProfileId' => ['except' => null],
+        'ovPeriod'    => ['except' => ''],
+        'ovStatus'    => ['except' => ''],
+    ];
 
     /** Profil, dessen Lauf gerade betrachtet wird. */
     public ?int $selectedProfileId = null;
@@ -284,10 +306,65 @@ class Index extends Component
     public function selectProfile(int $id): void
     {
         $this->selectedProfileId = $this->profileOrFail($id)->id;
+        // Wer in der Übersicht ein Profil in der Sidebar wählt, will dessen Lauf sehen.
+        $this->view = 'run';
         $this->showSkipped  = false;
         $this->showBillable = false;
         $this->flash = null;
         $this->error = null;
+    }
+
+    // ---- Übersicht gestellter Rechnungen (#1107) ---------------------------------------------
+
+    public function setView(string $view): void
+    {
+        $this->view  = $view === 'overview' ? 'overview' : 'run';
+        $this->flash = null;
+        $this->error = null;
+    }
+
+    /** Matrix-Zelle angeklickt: Liste auf Profil und Monat einschränken. */
+    public function focusCell(int $profileId, string $period): void
+    {
+        $this->ovProfileId = $this->profileOrFail($profileId)->id;
+        $this->ovPeriod    = preg_match('/^\d{4}-\d{2}$/', $period) === 1 ? $period : '';
+        $this->ovStatus    = '';
+    }
+
+    public function resetOverviewFilters(): void
+    {
+        $this->ovProfileId = null;
+        $this->ovPeriod    = '';
+        $this->ovStatus    = '';
+    }
+
+    /**
+     * Stand aus easybill holen — nur lesend, nur auf Knopfdruck. Die Übersicht selbst liest danach
+     * ausschließlich die Datenbank und fragt beim Rendern nie bei easybill nach.
+     */
+    public function reconcileEasybill(BillingOverviewService $overview, BillingDocumentSource $source): void
+    {
+        abort_unless($this->canManage(), 403);
+
+        $this->flash = null;
+        $this->error = null;
+
+        try {
+            $result = $overview->reconcile($this->teamId(), $source, $this->ovProfileId);
+        } catch (Throwable $e) {
+            $this->error = 'Abgleich mit easybill nicht möglich: ' . $e->getMessage();
+
+            return;
+        }
+
+        $this->flash = sprintf('Mit easybill abgeglichen: %d Beleg(e) aus %d Profil(en), davon %d außerhalb des Moduls gestellt%s.',
+            $result['documents'], $result['profiles'], $result['external'],
+            $result['deleted'] > 0 ? ', ' . $result['deleted'] . ' in easybill gelöscht' : '');
+
+        $problems = array_merge($result['errors'], $result['skipped']);
+        if ($problems !== []) {
+            $this->error = implode(' · ', $problems);
+        }
     }
 
     // ---- Lauf --------------------------------------------------------------------------------
@@ -460,6 +537,10 @@ class Index extends Component
             ->orderBy('name')
             ->get();
 
+        if ($this->view === 'overview') {
+            return $this->renderOverview($profiles, $runs, $gateway);
+        }
+
         $selected = $this->selectedProfileId
             ? $profiles->firstWhere('id', $this->selectedProfileId)
             : null;
@@ -517,6 +598,37 @@ class Index extends Component
             'periodIsAdvance'   => $runs->isAdvance($this->period),
             'exceptions'        => $exceptions,
             'exceptionEffect'   => $exceptionEffect,
+            'overview'          => null,
+            'overviewStates'    => [],
+        ])->layout('platform::layouts.app');
+    }
+
+    /**
+     * Die Übersicht ohne Vorschau: keine Zählung, kein easybill-Aufruf — nur die drei Abfragen des
+     * {@see BillingOverviewService::overview()} plus die Profilliste der Sidebar.
+     */
+    protected function renderOverview($profiles, BillingRunService $runs, BillingGateway $gateway)
+    {
+        $overview = app(BillingOverviewService::class)->overview($this->teamId(), [
+            'profile_id' => $this->ovProfileId,
+            'period'     => $this->ovPeriod,
+            'status'     => $this->ovStatus,
+        ]);
+
+        return view('asset-manager::livewire.billing.index', [
+            'profiles'          => $profiles,
+            'selected'          => $this->selectedProfileId ? $profiles->firstWhere('id', $this->selectedProfileId) : null,
+            'preview'           => null,
+            'recentRuns'        => collect(),
+            'canManage'         => $this->canManage(),
+            'gatewayAvailable'  => $gateway->isAvailable(),
+            'gatewayReason'     => $gateway->unavailableReason(),
+            'periodOptions'     => $runs->selectablePeriods(),
+            'periodIsAdvance'   => false,
+            'exceptions'        => [],
+            'exceptionEffect'   => null,
+            'overview'          => $overview,
+            'overviewStates'    => BillingOverviewService::STATES,
         ])->layout('platform::layouts.app');
     }
 }
