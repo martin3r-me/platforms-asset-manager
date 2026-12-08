@@ -117,12 +117,22 @@ $head = ['Anzeigename', 'Kostenstelle', 'MS Lizenz', 'MS Lizenz Preis', 'Vodafon
 $file = writeXlsx([
     'Übersicht' => [
         $head,
-        ['ANDREA RATERS', 1590, 'Business Premium', 15.15, '', 0, 0, 'KB-LNVE16-X', 21.36, 0, 3.35, 0, 0, 0, 0, 0, 0, 0],
+        ['ANDREA RATERS', 1590, 'Business Premium', 15.15, '', 0, 0, 'KB-LNVE16-X', 64.08, 0, 3.35, 0, 0, 0, 0, 0, 0, 0],
     ],
     'Claude' => [
         ['Mitarbeiter', 'E-Mail-Adresse', 'Kostenstelle', 'Kosten in Euro', '', 'Preis pro Lizenz/Monat (netto)'],
         ['CAROLIN JEMM', 'c.jemm@firma.com', 1900, 32.5, '', 32.5],
         ['OHNE KOSTEN', 'x@firma.com', 1900, 0],
+    ],
+    // Wie die echte Datei (Stand 2026-12): unter der Tabelle SUMME + Preis-Legende.
+    'BPEvent' => [
+        ['Kostenstellen', 'Voll 128 €', 'Voll 25 €', 'Voll 27,50 €', 'Passiv', 'Betrieb', 'Kosten', '', 'gebucht', 'Diff', 'Gegenkonto', 'Konto', 'S/H'],
+        [1500, 0, 4, 0, 0, 0, 116, '', 116, 0, '6495 00', '1900 03'],
+        ['FCC', 0, 0, 0, 0, 0, 0],
+        ['SUMME', 1, 34, 4, 4, 3, 1432, '', 1846],
+        ['', '', '', '', '', '', 0, 'Differenz'],
+        ['Typ', 'Anzahl', 'Stück', 'Gesamt', '', '', 2025, 'Anzahl', 'Stück'],
+        ['Voll', 1, 150, 150, '', '', '', 1, 128],
     ],
 ]);
 
@@ -161,9 +171,30 @@ $kst1590 = DB::table('asset_cost_centers')->where('code', '1590')->first();
 check('KST 1590 angelegt', true, $kst1590 !== null);
 check('KST 1590 unter verwaltung', 'verwaltung', DB::table('asset_cost_centers')->where('id', $kst1590->parent_id ?? 0)->value('code'));
 
+$bp = DB::table('asset_cost_lines')->join('asset_cost_types', 'asset_cost_types.id', '=', 'asset_cost_lines.cost_type_id')
+    ->where('asset_cost_types.key', 'bpevent')->where('asset_cost_lines.team_id', TEAM)->select('asset_cost_lines.*')->get();
+check('BPEvent: nur die echte KST-Zeile (SUMME/Legende ignoriert)', [116.0], $bp->map(fn ($l) => (float) $l->amount)->all());
+check('BPEvent: keine erfundenen Kostenstellen', 0, DB::table('asset_cost_centers')->whereIn('code', ['SUMME', 'Typ', 'Voll'])->count());
+
 // --- Idempotenz --------------------------------------------------------------------------------
 $before = DB::table('asset_cost_lines')->whereNull('deleted_at')->count();
 $service->import(TEAM, $file, 'test', false, TENANT);
 check('zweiter Lauf: gleiche Zeilenzahl', $before, DB::table('asset_cost_lines')->whereNull('deleted_at')->count());
+
+// --- Team ohne Gerätekosten (wie office): Lap+Dock als Position, Spalte I ist Quartalsbetrag ------
+const TEAM2   = 2;
+const TENANT2 = 2;
+DB::table('asset_tenants')->insert(['id' => TENANT2, 'team_id' => TEAM2, 'name' => 'Test 2', 'is_default' => true]);
+DB::table('asset_holders')->insert(['team_id' => TEAM2, 'tenant_id' => TENANT2, 'user_principal_name' => 'a.raters@firma.com', 'display_name' => 'ANDREA RATERS']);
+TenantContext::forceTenant(TENANT2);
+$service->import(TEAM2, $file, 'test', false, TENANT2);
+$lap2 = DB::table('asset_cost_lines')->join('asset_cost_types', 'asset_cost_types.id', '=', 'asset_cost_lines.cost_type_id')
+    ->where('asset_cost_types.key', 'lap_dock')->where('asset_cost_lines.team_id', TEAM2)->select('asset_cost_lines.*')->get();
+check('Team 2: eine Lap+Dock-Position', 1, $lap2->count());
+check('Team 2: Lap+Dock 64,08 quartalsweise (= 21,36 €/Monat)', ['64.08', 'quarterly'],
+    [number_format((float) ($lap2->first()->amount ?? 0), 2, '.', ''), $lap2->first()->frequency ?? null]);
+$o365b = DB::table('asset_cost_lines')->join('asset_cost_types', 'asset_cost_types.id', '=', 'asset_cost_lines.cost_type_id')
+    ->where('asset_cost_types.key', 'o365_backup')->where('asset_cost_lines.team_id', TEAM2)->value('asset_cost_lines.frequency');
+check('Team 2: übrige Übersicht-Spalten bleiben monatlich', 'monthly', $o365b);
 
 check_summary();

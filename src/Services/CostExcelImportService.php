@@ -159,6 +159,11 @@ class CostExcelImportService
             'R' => 'mobileiron',
         ];
 
+        // Spalte I („Lap+Dock Preis“) führt den QUARTALSbetrag der CSI-Leasingrate (64,08 € = 3 × 21,36 €,
+        // vgl. Blatt „Laptop“: Kosten mtl. 21,36 / pro Quartal 64,08). Ohne explizite Frequenz griffe der
+        // monthly-Default der BROICH-Kostenart und Lap+Dock stünde dreifach im Monat.
+        $frequencies = ['I' => 'quarterly'];
+
         $count = 0;
         foreach ($rows as $i => $row) {
             if ($i === 1) continue; // Header
@@ -173,12 +178,13 @@ class CostExcelImportService
             foreach ($map as $col => $typeKey) {
                 $amount = $this->num($row[$col] ?? null);
                 if ($amount == 0.0) continue;
-                $this->upsertLine($typeKey, [
+                $this->upsertLine($typeKey, array_filter([
                     'cost_center_id' => $center?->id,
                     'assignee_id'    => $holder?->id,
                     'amount'         => $amount,
                     'label'          => $this->costTypes[$typeKey]->name ?? $typeKey,
-                ]);
+                    'frequency'      => $frequencies[$col] ?? null,
+                ], fn ($v) => $v !== null));
                 $count++;
             }
         }
@@ -283,6 +289,10 @@ class CostExcelImportService
         foreach ($rows as $i => $row) {
             if ($i === 1) continue;
             $this->sheetRow = (int) $i;
+            // Unter der Tabelle stehen eine SUMME-Zeile und eine Preis-Legende („Typ | Anzahl | Stück“, G = 2025).
+            // Beide sind keine Kostenstellen — ohne diesen Abbruch würden sie als Positionen mit erfundenen
+            // Kostenstellen „SUMME“/„Typ“ gebucht und BPEvent mehr als verdreifacht (Excel-Stand 2026-12).
+            if (Str::startsWith(mb_strtolower(trim((string) ($row['A'] ?? ''))), 'summe')) break;
             $code = $this->cc($row['A'] ?? null);
             if ($code === null) continue;
             $amount = $this->num($row['G'] ?? null);  // Kosten (Monatsbasis der Pivot)
