@@ -63,6 +63,7 @@ class CostBootstrap
         '1510' => 'verwaltung',
         '1520' => 'verwaltung',
         '1540' => 'verwaltung',
+        '1590' => 'verwaltung',
         '1600' => 'verwaltung',
         '1610' => 'verwaltung',
         '1800' => 'verwaltung',
@@ -125,6 +126,7 @@ class CostBootstrap
         ['key' => 'necta',            'name' => 'necta',                'vendor' => 'NECTA',                          'system' => 'HGK',  'frequency' => 'quarterly', 'level' => AssetCostType::LEVEL_COST_CENTER, 'aggregation_source' => AssetCostType::SOURCE_COST_LINE,  'allow_negative' => false],
         ['key' => 'chatgpt',          'name' => 'ChatGPT',              'vendor' => 'OPENAI',                         'system' => 'Moss', 'frequency' => 'monthly',   'level' => AssetCostType::LEVEL_PERSON,  'aggregation_source' => AssetCostType::SOURCE_COST_LINE,  'allow_negative' => false],
         ['key' => 'canva',            'name' => 'Canva',                'vendor' => 'Canva',                          'system' => 'Moss', 'frequency' => 'monthly',   'level' => AssetCostType::LEVEL_PERSON,  'aggregation_source' => AssetCostType::SOURCE_COST_LINE,  'allow_negative' => false],
+        ['key' => 'claude',           'name' => 'Claude',               'vendor' => 'BHG.DIGITAL',                    'system' => 'Moss', 'frequency' => 'monthly',   'level' => AssetCostType::LEVEL_PERSON,  'aggregation_source' => AssetCostType::SOURCE_COST_LINE,  'allow_negative' => false],
 
         // Zusätze, die in der Excel als Spalten in „Übersicht" auftauchen bzw. das Modul ergänzt
         ['key' => 'versicherung',     'name' => 'Versicherung',         'vendor' => null,                             'system' => 'HGK',  'frequency' => 'monthly',   'level' => AssetCostType::LEVEL_PERSON,  'aggregation_source' => AssetCostType::SOURCE_COST_LINE,  'allow_negative' => false],
@@ -149,6 +151,7 @@ class CostBootstrap
         'OPENAI',
         'Canva',
         'Telekom',
+        'BHG.DIGITAL',
     ];
 
     /**

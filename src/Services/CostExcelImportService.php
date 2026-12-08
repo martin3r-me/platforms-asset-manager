@@ -42,6 +42,9 @@ class CostExcelImportService
     protected ?int $importTenantId = null;
 
     /** Herkunft der aktuell verarbeiteten Zeile — wird in raw_data der Cost-Line geschrieben. */
+    /** @var array<string,int> Kostenart-Key => übersprungene Positionen (Wert kommt aus anderer Quelle) */
+    protected array $skippedOtherSource = [];
+
     protected ?string $sheetLabel = null;
     protected ?int    $sheetRow   = null;
 
@@ -66,6 +69,7 @@ class CostExcelImportService
         $this->dryRun        = $dryRun;
         $this->stats          = [];
         $this->writtenHashes  = [];
+        $this->skippedOtherSource = [];
         // ACHTUNG: hier stand bis 2026-08-10 ein `$this->importTenantId = null;`. Das war korrekt,
         // solange importTenantId ein Memo-Cache war, den upsertItem() per `??=` selbst füllte
         // (34ee6b2). Seit ADR 0016 wird der Tenant oben verbindlich festgelegt und nirgends mehr
@@ -98,10 +102,19 @@ class CostExcelImportService
             // bereits korrekt den Asset-Trägern zugeordnet. Ihre Kosten stecken in der Übersicht (lap_dock).
             $this->importSeatSheet($this->findSheet($sheets, ['chatgpt']), 'chatgpt', 'E'); // Kosten in Euro
             $this->importSeatSheet($this->findSheet($sheets, ['canva']), 'canva', 'D');
+            $this->importSeatSheet($this->findSheet($sheets, ['claude']), 'claude', 'D'); // Kosten in Euro
 
             // Idempotenz: verwaiste Import-Zeilen (z. B. geänderter Betrag → neuer Hash → die alte Zeile
             // ist jetzt verwaist) innerhalb DERSELBEN Transaktion entfernen, bevor wir committen/rollen.
             $this->pruneStaleLines();
+
+            // Als EIN String in die Statistik: die Ergebnis-Tabelle der Import-Seite gibt jeden Wert per
+            // {{ }} aus, ein Array dort wäre ein 500er.
+            if ($this->skippedOtherSource !== []) {
+                $this->stats['übersprungen (Wert aus anderer Quelle)'] = collect($this->skippedOtherSource)
+                    ->map(fn (int $n, string $key) => ($this->costTypes[$key]->name ?? $key) . ': ' . $n)
+                    ->implode(', ');
+            }
 
             if ($this->dryRun) {
                 DB::rollBack();
@@ -351,6 +364,16 @@ class CostExcelImportService
     {
         $type = $this->costTypes[$typeKey] ?? null;
         if (!$type) return;
+
+        // Kommt der Wert dieser Kostenart aus einer anderen Quelle (z. B. Lap+Dock über die Intune-Geräte,
+        // aggregation_source = asset_device), zählt eine Kostenposition dafür ohnehin nicht — sie wäre nur
+        // eine stille Leiche, die im Editor wie eine echte Position aussieht. Gar nicht erst schreiben;
+        // pruneStaleLines() räumt dann auch frühere Import-Zeilen dieser Kostenart weg.
+        $source = $type->aggregation_source ?: AssetCostType::SOURCE_COST_LINE;
+        if ($source !== AssetCostType::SOURCE_COST_LINE) {
+            $this->skippedOtherSource[$typeKey] = ($this->skippedOtherSource[$typeKey] ?? 0) + 1;
+            return;
+        }
 
         $vendorId = null;
         if (!empty($attrs['vendor_name'])) {
